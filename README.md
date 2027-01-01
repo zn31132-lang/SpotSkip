@@ -2,10 +2,24 @@
 
 一款面向 Android 的 Spotify 本机播放助手，使用 Java 编写。识别到音频广告时，轻跳会重启 Spotify 并尝试恢复播放。应用保留官方客户端，支持开机后自动恢复辅助服务。
 
-[构建](#构建) · [首次设置](#首次设置) · [权限与退出](SECURITY.md) · [English](README.en.md)
+[下载 APK](https://github.com/zn31132-lang/SpotSkip/releases/latest/download/SpotSkip-arm64.apk) · [发行说明与校验值](https://github.com/zn31132-lang/SpotSkip/releases/latest) · [首次设置](#首次设置) · [构建](#构建) · [权限与退出](SECURITY.md) · [English](README.en.md)
 
 > [!WARNING]
 > [Spotify 用户指南](https://www.spotify.com/legal/user-guidelines/)禁止绕过或拦截广告，以及制作或分发这类工具。违反指南可能导致账号被暂停或终止。轻跳是独立项目，与 Spotify 没有关联。
+
+## 直接安装
+
+1. 在 Android 12 或更高版本的 ARM64 手机上，用主用户下载上方的 **SpotSkip-arm64.apk** 并打开安装。界面为中文。若系统提示签名冲突，请先确认已安装版本的来源。卸载旧版会清除设置和配对。
+2. 打开轻跳，允许通知和通知读取。阅读[权限说明](SECURITY.md)。完整的跳过功能首次设置需要一台有 Android Platform Tools 的电脑和 USB 数据线。
+3. 在手机上开启 USB 调试，连接可信电脑并确认授权。只连接这台安卓手机，在电脑的 Platform Tools 目录打开 PowerShell，运行下方命令。
+
+```powershell
+.\adb.exe -d shell pm grant --user 0 local.spotskip android.permission.WRITE_SECURE_SETTINGS
+```
+
+4. 连接可信 Wi-Fi，在轻跳点「首次配对并开启」，进入「无线调试 → 使用配对码配对设备」。保留弹窗，在轻跳通知中输入配对码。显示「自动跳过已就绪」后即可拔线。重启后解锁并连上可信 Wi-Fi，保留 USB 调试开启。
+
+以上步骤适用于直接下载的 APK。无需编译或运行 Windows 恢复工具。下方另有自行构建和 USB 模式说明。
 
 ## 工作方式
 
@@ -33,7 +47,7 @@ pwsh -File .\build.ps1
 | `out\SpotSkip.apk` | 由当前 Windows 用户的本地密钥签名的安卓应用 |
 | `out\Restore.exe` | 可选的 USB 恢复工具，只接受同一次构建的 APK |
 
-签名密钥保存在 `%USERPROFILE%\.android\spotskip-community`，密码通过 Windows DPAPI 保护。请保留自己的密钥，不要提交到仓库。不同签名无法直接覆盖安装。项目只发布源码，不附带预签名安装包。
+签名密钥保存在 `%USERPROFILE%\.android\spotskip-community`，密码通过 Windows DPAPI 保护。请保留自己的密钥，不要提交到仓库。不同签名无法直接覆盖安装。自行构建的 Restore.exe 只能与同次构建的 APK 配合使用。
 
 只运行检测测试时，有 JDK 即可。
 

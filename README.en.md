@@ -7,6 +7,14 @@ An experimental Android companion for Spotify. It watches local playback, detect
 > [!WARNING]
 > The [Spotify User Guidelines](https://www.spotify.com/legal/user-guidelines/) prohibit bypassing or blocking ads, including creating or distributing tools designed to do so. Violations may result in account suspension or termination. This is an independent project with no affiliation to Spotify.
 
+## Install the release APK
+
+[Download SpotSkip for ARM64](https://github.com/zn31132-lang/SpotSkip/releases/latest/download/SpotSkip-arm64.apk) · [Release notes and checksum](https://github.com/zn31132-lang/SpotSkip/releases/latest)
+
+Install the APK on an ARM64 phone running Android 12 or newer in the primary profile. The UI is in Chinese. Allow notifications and notification access. A different signing key prevents installing over an existing build. Removing a previous build clears its settings and pairing.
+
+Full functionality requires one-time setup using a trusted computer with Android Platform Tools. Review the security notes below. Connect the phone by USB, authorize USB debugging, then follow **Optional automatic recovery** below, including the settings grant. After pairing, wait for **自动跳过已就绪** and disconnect. The USB-only Restore.exe is for matching self-builds.
+
 ## Build from source
 
 Use Windows x64, PowerShell 7.2+, JDK 17, the .NET Framework 4.x compiler, Android SDK Platform 35, Build Tools 35.0.0 and Platform Tools. Set `ANDROID_HOME` to the SDK directory. Add the JDK tools to PATH.
