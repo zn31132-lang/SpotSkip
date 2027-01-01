@@ -1,0 +1,22 @@
+[
+  {
+    "name": "adb",
+    "url": "https://jitpack.io/com/github/MuntashirAkon/libadb-android/3.1.1/libadb-android-3.1.1.aar",
+    "sha256": "E6FCB495A20A507CA4A125AFC9C554E838A84B3A15FBCC29F7DEAFD0F88BBB58"
+  },
+  {
+    "name": "spake",
+    "url": "https://jitpack.io/com/github/MuntashirAkon/spake2-java/spake2-android/2.2.1/spake2-android-2.2.1.aar",
+    "sha256": "8798FB6C04B5D53A6307ED9481E9AFE563227ABD4E8B9E917C8514FA850071BB"
+  },
+  {
+    "name": "conscrypt",
+    "url": "https://repo.maven.apache.org/maven2/org/conscrypt/conscrypt-android/2.10.0/conscrypt-android-2.10.0.aar",
+    "sha256": "AC0F6C1B6AE6625603B8F68BB1DD5B9120115D97F2428E98679BF97C3E520551"
+  },
+  {
+    "name": "bcprov",
+    "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15to18/1.81/bcprov-jdk15to18-1.81.jar",
+    "sha256": "0EF9C4D9536719AAA1C92A7C694D87981FA9D4D64DD9479CC322A08AEBBC651E"
+  }
+]
