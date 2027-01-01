@@ -19,7 +19,7 @@ public class Pair extends BroadcastReceiver {
         new Notification.Builder(c, "pair")
             .setSmallIcon(R.drawable.icon)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentTitle(input ? "轻跳 · 配对本机" : "轻跳 · 自动恢复")
+            .setContentTitle(input ? "轻跳 · 配对本机" : "轻跳 · 本机设置")
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setOngoing(input)
@@ -56,30 +56,44 @@ public class Pair extends BroadcastReceiver {
     nm.notify(ID, b.build());
   }
 
+  static void settings(Activity a) {
+    try {
+      a.startActivity(new Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS"));
+    } catch (Exception e) {
+      try {
+        a.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+      } catch (Exception missing) {
+        a.startActivity(new Intent(Settings.ACTION_SETTINGS));
+      }
+    }
+  }
+
+  static boolean notifications(Context c) {
+    NotificationManager nm = c.getSystemService(NotificationManager.class);
+    NotificationChannel channel = nm.getNotificationChannel("pair");
+    return nm.areNotificationsEnabled()
+        && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+  }
+
   static void begin(Activity a) {
     Context c = a.getApplicationContext();
-    if (!Recovery.wifi(c) || !Recovery.allowed(c)) {
-      Toast.makeText(a, "请连接 Wi-Fi，并确认轻跳拥有系统设置授权", Toast.LENGTH_LONG).show();
+    if (!Recovery.wifi(c) || !notifications(c)) {
+      Toast.makeText(a, "请先连接可信 Wi-Fi，并允许轻跳发送通知", Toast.LENGTH_LONG).show();
       return;
     }
     if (Recovery.busy || waiting) return;
-    waiting = true;
-    if (!Recovery.open(c)) {
-      waiting = false;
-      Toast.makeText(a, "无法开启无线调试", Toast.LENGTH_LONG).show();
+    if (android.os.Process.myUid() >= 100000) {
+      Toast.makeText(a, "请切换至手机主用户", Toast.LENGTH_LONG).show();
       return;
     }
+    waiting = true;
     expire =
         () -> {
           if (waiting) cancel(c);
         };
     Core.ui.postDelayed(expire, 180000);
-    message(c, "在无线调试里点「使用配对码配对设备」，保留弹窗，在这里回复。", true);
-    try {
-      a.startActivity(new Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS"));
-    } catch (Exception e) {
-      a.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
-    }
+    message(c, "打开 USB 调试和无线调试，点「使用配对码配对设备」。保留弹窗，在这里回复。", true);
+    settings(a);
   }
 
   static void cancel(Context c) {
@@ -96,6 +110,11 @@ public class Pair extends BroadcastReceiver {
       cancel(c);
       return;
     }
+    if (!"code".equals(i.getAction())) return;
+    if (!Recovery.usb(c) || !Recovery.wireless(c)) {
+      message(c, "请开启 USB 调试和无线调试，再重新获取配对码。无需插线。", true);
+      return;
+    }
     Bundle input = RemoteInput.getResultsFromIntent(i);
     String code = input == null ? "" : String.valueOf(input.getCharSequence("digits")).trim();
     if (!code.matches("[0-9]{6}")) {
@@ -107,26 +126,31 @@ public class Pair extends BroadcastReceiver {
     PendingResult finish = goAsync();
     message(c, "正在验证本机配对…", false);
     Recovery.busy = true;
+    Recovery.state = "正在验证本机配对…";
     Recovery.worker.execute(
         () -> {
           String result;
+          boolean success = false;
           try {
             Phone phone = new Phone(true);
             phone.authorize(c, code);
-            Core.prefs(c).edit().putBoolean("paired", true).putBoolean("auto", true).commit();
-            result = "配对成功，已开启自动恢复";
+            Core.prefs(c).edit().putBoolean("paired", true).remove("failures").commit();
+            success = true;
+            result = "配对成功 · 返回轻跳选择是否开启自动恢复";
           } catch (Exception | LinkageError e) {
             result = "配对未完成 · " + Recovery.reason(e);
           } finally {
             Recovery.restore(c);
           }
           final String msg = result;
+          final boolean paired = success;
           Core.ui.post(
               () -> {
                 Recovery.busy = false;
                 Core.log(c, msg);
                 message(c, msg, false);
-                Core.probe(c, true);
+                if (paired && Core.on(c)) Recovery.manual(c, false);
+                else Core.probe(c, false);
                 finish.finish();
               });
         });

@@ -49,7 +49,7 @@ final class Core {
 
   static void warn(Context c) {
     NotificationManager n = c.getSystemService(NotificationManager.class);
-    if (!on(c) || online) {
+    if (!on(c) || online || !prefs(c).getBoolean("paired", false)) {
       n.cancel(15);
       return;
     }
@@ -62,7 +62,7 @@ final class Core {
         new Notification.Builder(c, "help")
             .setSmallIcon(R.drawable.icon)
             .setContentTitle("轻跳需要重新连接")
-            .setContentText(Recovery.enabled(c) ? Recovery.state : "请在轻跳中开启自动恢复，或使用电脑恢复。")
+            .setContentText(Recovery.enabled(c) ? Recovery.state : "请打开轻跳，在手机上完成配对或手动恢复。")
             .setContentIntent(pi)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)

@@ -13,7 +13,14 @@ An experimental Android companion for Spotify. It watches local playback, detect
 
 Install the APK on an ARM64 phone running Android 12 or newer in the primary profile. The UI is in Chinese. Allow notifications and notification access. A different signing key prevents installing over an existing build. Removing a previous build clears its settings and pairing.
 
-Full functionality requires one-time setup using a trusted computer with Android Platform Tools. Review the security notes below. Connect the phone by USB, authorize USB debugging, then follow **Optional automatic recovery** below, including the settings grant. After pairing, wait for **自动跳过已就绪** and disconnect. The USB-only Restore.exe is for matching self-builds.
+Starting with 1.2, supported phones can complete setup without a computer. Read the security notes first. Connect to trusted Wi-Fi and enable Developer options.
+
+1. Allow notifications (**允许发送配对通知**) and notification access (**开启通知读取权限**). If the OS restricts access, review [Android's restricted settings guidance](https://support.google.com/android/answer/12623953).
+2. Choose **首次配对 · 无需电脑**. Enable USB debugging and Wireless debugging. No cable is needed. Choose “Pair device with pairing code” and keep the dialog open. Enter the code in the SpotSkip notification on the same phone.
+3. Return to SpotSkip. Manual recovery works without the system-settings grant. To opt into automatic recovery, tap **开启自动恢复**, review the permission explanation, and tap **允许并开启**. Only then will SpotSkip request WRITE_SECURE_SETTINGS through the paired local connection.
+4. Turn off the wireless debugging switch you enabled manually. Keep USB debugging enabled. Wait for **自动跳过已就绪**. After reboot, unlock once and connect to trusted Wi-Fi. In manual mode, enable wireless debugging and tap **立即恢复** to reconnect.
+
+OEM or administrator restrictions may prevent pairing or the optional grant. The USB-only Restore.exe is for matching self-builds.
 
 ## Build from source
 
@@ -27,19 +34,14 @@ The script runs the detection tests, downloads and verifies the pinned dependenc
 
 ## Setup and limits
 
-Use an ARM64 phone running Android 12 or later, in its primary user profile. Install your build with Android Platform Tools and allow notification access in Android settings. Keep only one USB device attached.
+For optional desktop installation, connect only one authorized Android USB device and run the following command.
 
 ```sh
 adb -d install -r --user 0 out/SpotSkip.apk
 ```
 
 - **USB mode**. Run the matching Restore.exe to start the helper. Repeat after reboot.
-- **Optional automatic recovery**. Review the permissions below. Grant the settings permission with the command below, then tap **首次配对并开启**. In Android's Wireless debugging settings choose pairing by code. Leave that dialog open and enter the code directly into the SpotSkip notification. Keep USB debugging enabled. After reboot, unlock once and connect to trusted Wi-Fi.
 - **Test**. While playing locally, tap **测试跳过**. This restarts Spotify and may change the track or queue. A 45-second cooldown applies. Background recovery can open the player if other methods fail.
-
-```sh
-adb -d shell pm grant --user 0 local.spotskip android.permission.WRITE_SECURE_SETTINGS
-```
 
 The app UI is in Chinese. Detection relies on Spotify metadata and some device-specific behavior. Simulated playback recovery and reboot recovery were tested on an Android 16 development device. Live ad handling is unverified.
 

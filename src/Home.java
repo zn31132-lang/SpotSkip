@@ -13,7 +13,73 @@ import android.widget.*;
 public class Home extends Activity {
   private final int mint = 0xff81edc0, white = 0xffedf6f5, dim = 0xffa8bbc1, panel = 0xff18282f;
   private TextView status, mode, details, total, log;
-  private Button toggle, trial, permission, setup, auto, retry;
+  private Button toggle, trial, permission, setup, auto, retry, notify, developer;
+  private TextView hint;
+
+  private void notificationAccess() {
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0
+        && !Core.prefs(this).getBoolean("asked", false)) {
+      Core.prefs(this).edit().putBoolean("asked", true).apply();
+      requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 28);
+    } else
+      startActivity(
+          new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+              .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+  }
+
+  private void changeAuto() {
+    if (Recovery.busy || Pair.waiting) return;
+    if (Core.prefs(this).getBoolean("auto", false) && Recovery.canWrite(this)) {
+      Core.prefs(this).edit().putBoolean("auto", false).apply();
+      Core.probe(this, false);
+      render();
+      return;
+    }
+    if (!Recovery.usb(this) || (!Recovery.canWrite(this) && !Recovery.wireless(this))) {
+      new AlertDialog.Builder(this)
+          .setTitle("请先打开调试开关")
+          .setMessage("连接可信 Wi-Fi，手动打开 USB 调试和无线调试，无需插线。然后返回这里，再点「开启自动恢复」。")
+          .setNegativeButton("取消", null)
+          .setPositiveButton("去设置", (d, i) -> Pair.settings(this))
+          .show();
+      return;
+    }
+    new AlertDialog.Builder(this)
+        .setTitle("允许开机自动恢复？")
+        .setMessage(
+            "轻跳将通过已配对的本机调试连接申请修改系统安全设置的权限（WRITE_SECURE_SETTINGS）。该权限范围很大，轻跳用它在服务掉线或重启后临时开关无线调试。\n\n"
+                + "你也可以只手动恢复。关闭自动恢复不会撤销已授予的系统权限。")
+        .setNegativeButton("仅手动恢复", null)
+        .setPositiveButton(
+            "允许并开启",
+            (d, i) -> {
+              if (Recovery.canWrite(this)) {
+                Core.prefs(this).edit().putBoolean("auto", true).apply();
+                Recovery.nextTry = 0;
+                Core.probe(this, true);
+              } else Recovery.manual(this, true);
+            })
+        .show();
+  }
+
+  private void pair() {
+    if (Pair.waiting) {
+      Pair.cancel(this);
+      return;
+    }
+    new AlertDialog.Builder(this)
+        .setTitle("用这台手机配对")
+        .setMessage(
+            "配对将授予轻跳本机调试能力，权限较高。请只使用可信 Wi-Fi。\n\n"
+                + "1. 在开发者选项里开启 USB 调试和无线调试，无需连接电脑。\n"
+                + "2. 点「使用配对码配对设备」，保留弹窗。\n"
+                + "3. 下拉通知栏，展开轻跳通知，回复六位数字。\n"
+                + "4. 返回轻跳，可另选「开启自动恢复」。")
+        .setNegativeButton("取消", null)
+        .setPositiveButton("前往配对", (d, i) -> Pair.begin(this))
+        .show();
+  }
 
   private int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
@@ -83,15 +149,26 @@ public class Home extends Activity {
     mode = label(summary, "", 15, white, 9);
     details = label(summary, "", 14, dim, 7);
     total = label(summary, "", 14, mint, 14);
+    notify = button(main, "允许发送配对通知", true, v -> notificationAccess());
     permission =
         button(
             main,
             "开启通知读取权限",
             true,
             v -> {
-              if (!Core.granted(this))
-                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-              else NotificationListenerService.requestRebind(new ComponentName(this, Watch.class));
+              if (!Core.granted(this)) {
+                new AlertDialog.Builder(this)
+                    .setTitle("允许读取通知？")
+                    .setMessage("系统会允许读取其他应用的通知。轻跳用此权限识别 Spotify 播放状态，不保存歌名或通知内容。请在系统列表中选择轻跳。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton(
+                        "打开系统设置",
+                        (d, i) ->
+                            startActivity(
+                                new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
+                    .show();
+              } else
+                NotificationListenerService.requestRebind(new ComponentName(this, Watch.class));
             });
     trial =
         button(
@@ -120,37 +197,27 @@ public class Home extends Activity {
               render();
             });
     LinearLayout fix = card(main);
-    label(fix, "开机自动恢复", 17, white, 0);
-    label(fix, "首次解锁并连上受信任的 Wi-Fi 后，轻跳会临时开启无线调试，连接本机并恢复服务。请保持 USB 调试开启。", 14, dim, 8);
-    setup = button(fix, "配对本机", true, v -> Pair.begin(this));
-    auto =
-        button(
-            fix,
-            "暂停开机恢复",
-            false,
-            v -> {
-              Core.prefs(this)
-                  .edit()
-                  .putBoolean("auto", !Core.prefs(this).getBoolean("auto", false))
-                  .apply();
-              Recovery.nextTry = 0;
-              Core.probe(this, true);
-              render();
-            });
+    label(fix, "本机配对与恢复", 17, white, 0);
+    hint = label(fix, "", 14, dim, 8);
+    auto = button(fix, "开启自动恢复", true, v -> changeAuto());
     retry =
         button(
             fix,
             "立即恢复",
-            false,
+            true,
             v -> {
               Recovery.nextTry = 0;
-              Core.probe(this, true);
+              if (Recovery.enabled(this) && Recovery.allowed(this)) Core.probe(this, true);
+              else if (!Recovery.wireless(this) || !Recovery.usb(this)) Pair.settings(this);
+              else Recovery.manual(this, false);
             });
+    setup = button(fix, "配对本机", false, v -> pair());
+    developer = button(fix, "打开开发者选项", false, v -> Pair.settings(this));
     LinearLayout history = card(main);
     label(history, "最近记录", 17, white, 0);
     log = label(history, "", 13, dim, 12);
     label(main, "仅处理本机 Spotify 播放，不保存歌名。测试会重启 Spotify，可能切换曲目。后台恢复失败时会尝试打开 Spotify。", 13, dim, 18);
-    label(main, "轻跳 1.1  /  无法配对时仍可在电脑上运行「恢复轻跳」。", 13, dim, 9);
+    label(main, "轻跳 1.2  /  开机后请先解锁并连上可信 Wi-Fi。请保持 USB 调试开启，无需插线。", 13, dim, 9);
     button(
         main,
         "关闭辅助服务",
@@ -176,18 +243,45 @@ public class Home extends Activity {
             : !granted ? "需要通知读取权限" : !watching ? "等待系统连接" : Core.online ? "●  自动跳过已就绪" : "辅助服务离线");
     mode.setText((watching ? "识别已连接" : "识别未连接") + "   /   " + (Core.online ? "跳过服务在线" : "仅尝试普通切歌"));
     boolean paired = Core.prefs(this).getBoolean("paired", false);
-    boolean recover = Core.prefs(this).getBoolean("auto", false);
-    setup.setText(Pair.waiting ? "请在通知里输入配对码" : (paired ? "重新配对本机" : "首次配对并开启"));
+    boolean recover = Core.prefs(this).getBoolean("auto", false) && Recovery.canWrite(this);
+    boolean notifications = Pair.notifications(this);
+    boolean wireless = Recovery.wireless(this);
+    notify.setVisibility(notifications ? View.GONE : View.VISIBLE);
+    hint.setText(
+        Pair.waiting
+            ? "在配对码弹窗下拉通知栏，把六位数字回复到轻跳通知。"
+            : Recovery.busy
+                ? Recovery.state
+                : !notifications
+                    ? "请先允许发送通知，包括「本机配对」通知。"
+                    : !paired
+                        ? "无需电脑。请先连接可信 Wi-Fi，并在系统中启用开发者选项（通常需连点版本号七次）。"
+                        : !Recovery.usb(this)
+                            ? "请打开 USB 调试，无需插线。"
+                            : recover
+                                ? (wireless
+                                    ? "已开启自动恢复。请关闭手动打开的无线调试，保留 USB 调试。"
+                                    : "开机解锁后连接可信 Wi-Fi 即可自动恢复。")
+                                : (wireless
+                                    ? "配对成功。可选择开启自动恢复，完成后请关闭无线调试。"
+                                    : "需要恢复时手动打开无线调试，再回来点「立即恢复」。"));
+    setup.setText(Pair.waiting ? "取消配对操作" : (paired ? "重新配对本机" : "首次配对 · 无需电脑"));
+    setup.setEnabled(Pair.waiting || (enabled && notifications && !Recovery.busy));
+    developer.setVisibility(paired || Pair.waiting ? View.VISIBLE : View.GONE);
+    developer.setText(wireless ? "前往关闭无线调试" : "打开开发者选项");
     auto.setVisibility(paired ? View.VISIBLE : View.GONE);
     auto.setText(recover ? "自动恢复已开启 · 点击关闭" : "开启自动恢复");
-    retry.setVisibility(!Core.online && Recovery.enabled(this) ? View.VISIBLE : View.GONE);
+    auto.setEnabled(enabled && !Recovery.busy && !Pair.waiting);
+    retry.setVisibility(!Core.online && enabled && paired ? View.VISIBLE : View.GONE);
+    retry.setEnabled(!Pair.waiting && !Recovery.busy);
+    retry.setText(!recover && !wireless ? "前往打开无线调试" : "立即恢复");
     details.setText(
         !enabled
             ? "暂停期间不处理广告"
             : !granted
                 ? "允许读取通知后才能识别广告"
                 : !Core.online
-                    ? (Recovery.enabled(this) ? Recovery.state : "请配对本机，或用电脑恢复")
+                    ? (Recovery.state.isEmpty() ? "请在下方完成本机配对或恢复" : Recovery.state)
                     : Core.note);
     total.setText("广告后恢复播放   " + Core.prefs(this).getInt("count", 0) + " 次");
     permission.setVisibility(granted && watching ? View.GONE : View.VISIBLE);

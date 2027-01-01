@@ -22,9 +22,20 @@ public class Recovery extends JobService {
         && Core.prefs(c).getBoolean("auto", false);
   }
 
+  static boolean canWrite(Context c) {
+    return c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == 0;
+  }
+
+  static boolean wireless(Context c) {
+    return Settings.Global.getInt(c.getContentResolver(), WIFI, 0) == 1;
+  }
+
+  static boolean usb(Context c) {
+    return Settings.Global.getInt(c.getContentResolver(), "adb_enabled", 0) == 1;
+  }
+
   static boolean allowed(Context c) {
-    return c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == 0
-        && Settings.Global.getInt(c.getContentResolver(), "adb_enabled", 0) == 1;
+    return canWrite(c) && usb(c);
   }
 
   static boolean wifi(Context c) {
@@ -40,7 +51,8 @@ public class Recovery extends JobService {
 
   static synchronized boolean open(Context c) {
     try {
-      if (Settings.Global.getInt(c.getContentResolver(), WIFI, 0) == 1) return true;
+      if (wireless(c)) return true;
+      if (!allowed(c)) return false;
       Core.prefs(c).edit().putBoolean(OWN, true).commit();
       boolean ok = Settings.Global.putInt(c.getContentResolver(), WIFI, 1);
       if (!ok) restore(c);
@@ -66,6 +78,63 @@ public class Recovery extends JobService {
     if (e instanceof TimeoutException) return "未发现本机端口，请确认 Wi-Fi 已受信任";
     if (label.contains("PairingRequired") || label.contains("Authentication")) return "请在手机上重新配对";
     return label;
+  }
+
+  // A manual session can operate without WRITE_SECURE_SETTINGS. Never turn on
+  // wireless debugging or grant a permission from this path without consent.
+  static void manual(Context ctx, boolean requestAuto) {
+    Context c = ctx.getApplicationContext();
+    if (busy || Pair.waiting || !Core.on(c) || !Core.prefs(c).getBoolean("paired", false)) return;
+    if (!wifi(c) || !wireless(c) || !usb(c)) {
+      Pair.message(c, "请先连接 Wi-Fi，手动打开 USB 调试和无线调试，再回轻跳重试。", false);
+      return;
+    }
+    busy = true;
+    state = requestAuto ? "正在申请自动恢复权限…" : "正在启动本机服务…";
+    worker.execute(
+        () -> {
+          Phone client = null;
+          String problem = "";
+          try {
+            client = new Phone(false);
+            if (requestAuto) {
+              boolean ok = client.enableRecoveryFromDialog(c);
+              if (ok) {
+                Core.prefs(c).edit().putBoolean("auto", true).remove("failures").commit();
+              } else problem = "系统未授予设置权限，可手动恢复";
+            }
+            if (Core.send(1) != 1) client.startHelper(c);
+          } catch (Exception | LinkageError e) {
+            problem = reason(e);
+          } finally {
+            if (client != null)
+              try {
+                client.disconnect();
+              } catch (Exception ignored) {
+              }
+          }
+          boolean ready = Core.send(1) == 1;
+          String detail = problem;
+          Core.ui.post(
+              () -> {
+                busy = false;
+                Core.online = ready;
+                String result = ready ? "跳过服务在线" : "服务未启动";
+                if (requestAuto && enabled(c) && canWrite(c)) result += " · 自动恢复已开启";
+                if (!detail.isEmpty()) result += " · " + detail;
+                state = result;
+                Core.log(c, result);
+                if (ready) Core.warn(c);
+                String next =
+                    !wireless(c)
+                        ? ""
+                        : ready && !requestAuto && !enabled(c)
+                            ? "。返回轻跳可选「开启自动恢复」。设置结束后请关闭无线调试。"
+                            : "。设置结束后请关闭手动开启的无线调试。";
+                Pair.message(c, result + next, false);
+                if (!ready && enabled(c)) Core.probe(c, true);
+              });
+        });
   }
 
   static void watchWifi(Context c) {

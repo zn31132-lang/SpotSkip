@@ -81,13 +81,38 @@ final class Phone extends AbsAdbConnectionManager {
     if (!pair(HOST, p, code)) throw new GeneralSecurityException();
   }
 
-  void startHelper(Context c) throws Exception {
+  void connectLocal(Context c) throws Exception {
+    if (isConnected()) return;
     int p = port(c, AdbMdns.SERVICE_TYPE_TLS_CONNECT);
     if (!connect(HOST, p)) throw new java.io.IOException();
+  }
+
+  // Called only by the affirmative button in the foreground permission dialog.
+  boolean enableRecoveryFromDialog(Context c) throws Exception {
+    if (Recovery.canWrite(c)) return true;
+    if (!Core.prefs(c).getBoolean("paired", false)
+        || !Recovery.wireless(c)
+        || !Core.on(c)
+        || android.os.Process.myUid() >= 100000) return false;
+    connectLocal(c);
+    try (AdbStream s =
+        openStream(
+            "shell:pm grant --user 0 local.spotskip android.permission.WRITE_SECURE_SETTINGS")) {
+      for (int i = 0; i < 40; ++i) {
+        if (Recovery.canWrite(c)) return true;
+        if (s.isClosed()) break;
+        Thread.sleep(100);
+      }
+    }
+    return Recovery.canWrite(c);
+  }
+
+  void startHelper(Context c) throws Exception {
+    connectLocal(c);
     String path = c.getApplicationInfo().sourceDir;
     if (!path.matches("/data/app/[a-zA-Z0-9_=~./+\\-]+/base\\.apk"))
       throw new IllegalStateException();
-    if (!Recovery.enabled(c) || Core.send(1) == 1) return;
+    if (!Core.on(c) || !Core.prefs(c).getBoolean("paired", false) || Core.send(1) == 1) return;
     String cmd =
         "CLASSPATH="
             + path
