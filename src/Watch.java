@@ -11,6 +11,34 @@ import java.util.List;
 
 public class Watch extends NotificationListenerService {
   static volatile Watch live;
+  private static Runnable reconnect;
+
+  // The Android notification service can reconnect without Wi-Fi or ADB.
+  // Coalesce lifecycle events and give the OS time to complete each bind.
+  static void ensureConnected(Context context) {
+    Context c = context.getApplicationContext();
+    if (reconnect != null || live != null || !Core.on(c) || !Core.granted(c)) return;
+    reconnect =
+        new Runnable() {
+          int attempts;
+
+          public void run() {
+            if (this != reconnect) return;
+            if (live != null || !Core.on(c) || !Core.granted(c) || attempts >= 5) {
+              reconnect = null;
+              return;
+            }
+            try {
+              requestRebind(new ComponentName(c, Watch.class));
+            } catch (RuntimeException ignored) {
+              // A system service may not be available yet during startup.
+            }
+            Core.ui.postDelayed(this, RetryDelay.millis(++attempts));
+          }
+        };
+    Core.ui.postDelayed(reconnect, 500);
+  }
+
   private MediaSessionManager manager;
   private MediaController player;
   private android.media.browse.MediaBrowser browser;
@@ -82,6 +110,8 @@ public class Watch extends NotificationListenerService {
       };
 
   public void onListenerConnected() {
+    if (reconnect != null) Core.ui.removeCallbacks(reconnect);
+    reconnect = null;
     live = this;
     manager = getSystemService(MediaSessionManager.class);
     try {
@@ -96,14 +126,12 @@ public class Watch extends NotificationListenerService {
 
   public void onListenerDisconnected() {
     release();
-    try {
-      requestRebind(new ComponentName(this, Watch.class));
-    } catch (Exception ignored) {
-    }
+    ensureConnected(this);
   }
 
   public void onDestroy() {
     release();
+    ensureConnected(this);
     super.onDestroy();
   }
 

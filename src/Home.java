@@ -14,7 +14,42 @@ public class Home extends Activity {
   private final int mint = 0xff81edc0, white = 0xffedf6f5, dim = 0xffa8bbc1, panel = 0xff18282f;
   private TextView status, mode, details, total, log;
   private Button toggle, trial, permission, setup, auto, retry, notify, developer;
-  private TextView hint;
+  private TextView hint, local;
+  private Button reserve;
+
+  private void setReserve(boolean enable) {
+    if (enable && (!Recovery.enabled(this) || !Recovery.allowed(this))) return;
+    Core.prefs(this).edit().putBoolean("reserve", enable).apply();
+    if (!enable) {
+      IBinder old = Link.get(true);
+      Core.io.execute(() -> Core.send(old, 9));
+    }
+    Core.log(this, enable ? "已开启流量备用" : "已关闭流量备用");
+    Recovery.nextTry = 0;
+    Core.probe(this, true);
+    render();
+  }
+
+  private void changeReserve() {
+    if (Recovery.busy || Pair.waiting) return;
+    if (Link.optedIn(this)) {
+      setReserve(false);
+      return;
+    }
+    if (!Recovery.allowed(this)) {
+      Toast.makeText(this, "请先确认 USB 调试和自动恢复权限", Toast.LENGTH_LONG).show();
+      return;
+    }
+    new AlertDialog.Builder(this)
+        .setTitle("开启流量备用？")
+        .setMessage(
+            "连接可信 Wi-Fi 时，轻跳会通过已有配对多启动一个本机辅助进程。它也拥有较高的 Android 调试权限，会额外占用内存。\n\n"
+                + "主进程退出后可用备用服务继续工作，无需 Wi-Fi。两个进程都退出或手机重启后，需要连接可信 Wi-Fi。\n\n"
+                + "关闭流量备用可结束备用进程。「关闭辅助服务」会停止两个进程。")
+        .setNegativeButton("取消", null)
+        .setPositiveButton("确认开启备用", (d, i) -> setReserve(true))
+        .show();
+  }
 
   private void notificationAccess() {
     if (Build.VERSION.SDK_INT >= 33
@@ -31,7 +66,9 @@ public class Home extends Activity {
   private void changeAuto() {
     if (Recovery.busy || Pair.waiting) return;
     if (Core.prefs(this).getBoolean("auto", false) && Recovery.canWrite(this)) {
+      boolean hadReserve = Link.optedIn(this);
       Core.prefs(this).edit().putBoolean("auto", false).apply();
+      if (hadReserve) setReserve(false);
       Core.probe(this, false);
       render();
       return;
@@ -152,6 +189,7 @@ public class Home extends Activity {
     mode = label(summary, "", 15, white, 9);
     details = label(summary, "", 14, dim, 7);
     total = label(summary, "", 14, mint, 14);
+    local = label(summary, "", 14, dim, 8);
     notify = button(main, "允许发送配对通知", true, v -> notificationAccess());
     permission =
         button(
@@ -193,7 +231,7 @@ public class Home extends Activity {
             false,
             v -> {
               boolean enable = !Core.on(this);
-              Core.prefs(this).edit().putBoolean("on", enable).apply();
+              Core.prefs(this).edit().putBoolean("on", enable).remove("closed").apply();
               Core.log(this, enable ? "已开启" : "已暂停");
               if (Watch.live != null) Watch.live.scan();
               Core.probe(this, enable);
@@ -203,6 +241,7 @@ public class Home extends Activity {
     label(fix, "本机配对与恢复", 17, white, 0);
     hint = label(fix, "", 14, dim, 8);
     auto = button(fix, "开启自动恢复", true, v -> changeAuto());
+    reserve = button(fix, "开启流量备用", false, v -> changeReserve());
     retry =
         button(
             fix,
@@ -220,16 +259,17 @@ public class Home extends Activity {
     label(history, "最近记录", 17, white, 0);
     log = label(history, "", 13, dim, 12);
     label(main, "仅处理本机 Spotify 播放，不保存歌名。测试会重启 Spotify，可能切换曲目。后台恢复失败时会尝试打开 Spotify。", 13, dim, 18);
-    label(main, "轻跳 1.2  /  开机后请先解锁并连上可信 Wi-Fi。请保持 USB 调试开启，无需插线。", 13, dim, 9);
+    label(main, "轻跳 1.3  /  本机重连可用移动数据。重启后请解锁并连接可信 Wi-Fi，保持 USB 调试开启，无需插线。", 13, dim, 9);
     button(
         main,
         "关闭辅助服务",
         false,
         v -> {
-          Core.prefs(this).edit().putBoolean("on", false).apply();
+          Core.prefs(this).edit().putBoolean("on", false).putBoolean("closed", true).apply();
           Core.io.execute(
               () -> {
-                Core.send(9);
+                Core.send(Link.get(true), 9);
+                Core.send(Link.get(false), 9);
                 Core.probe(this, false);
               });
           Core.log(this, "已请求退出服务");
@@ -249,6 +289,20 @@ public class Home extends Activity {
     boolean recover = Core.prefs(this).getBoolean("auto", false) && Recovery.canWrite(this);
     boolean notifications = Pair.notifications(this);
     boolean wireless = Recovery.wireless(this);
+    boolean standby = Link.optedIn(this);
+    boolean hasMain = Link.get(false) != null, hasBackup = Link.get(true) != null;
+    local.setVisibility(standby ? View.VISIBLE : View.GONE);
+    local.setText(
+        !enabled
+            ? "流量备用已暂停"
+            : hasMain && hasBackup
+                ? "流量备用已就绪 · 主服务和备用服务均在线"
+                : hasBackup
+                    ? "备用服务已接手 · 连接可信 Wi-Fi 后恢复主服务"
+                    : hasMain ? "主服务在线 · 等待补充备用服务" : "暂无可用服务 · 请连接可信 Wi-Fi");
+    reserve.setVisibility(standby || paired && recover ? View.VISIBLE : View.GONE);
+    reserve.setEnabled((enabled || standby) && !Recovery.busy && !Pair.waiting);
+    reserve.setText(standby ? "关闭流量备用" : "开启流量备用");
     notify.setVisibility(notifications ? View.GONE : View.VISIBLE);
     hint.setText(
         Pair.waiting
@@ -264,7 +318,7 @@ public class Home extends Activity {
                             : recover
                                 ? (wireless
                                     ? "已开启自动恢复。请关闭手动打开的无线调试，保留 USB 调试。"
-                                    : "断线后会用已有配对自动重连，无需输码。请保持 USB 调试开启，恢复时需连接可信 Wi-Fi。")
+                                    : "断线时优先在本机重连。辅助进程全部退出后，连接可信 Wi-Fi 即可用原配对恢复。")
                                 : (wireless
                                     ? "配对成功。可选择开启自动恢复，完成后请关闭无线调试。"
                                     : "需要恢复时手动打开无线调试，再回来点「用已有配对重连」。"));

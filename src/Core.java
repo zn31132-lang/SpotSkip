@@ -33,7 +33,14 @@ final class Core {
   }
 
   static int send(int op) {
-    IBinder b = Link.current;
+    IBinder first = Link.active();
+    int result = send(first, op);
+    // Never replay a Spotify action whose reply may have been lost.
+    if (op == 1 && result < 0 && Link.active() != first) return send(Link.active(), op);
+    return result;
+  }
+
+  static int send(IBinder b, int op) {
     if (b == null) return -1;
     Parcel in = Parcel.obtain(), out = Parcel.obtain();
     try {
@@ -71,6 +78,7 @@ final class Core {
 
   static void probe(Context ctx, boolean alert) {
     Context c = ctx.getApplicationContext();
+    if (alert) ui.post(() -> Watch.ensureConnected(c));
     io.execute(
         () -> {
           boolean up = send(1) == 1;

@@ -1,7 +1,6 @@
 package local.spotskip;
 
 import android.content.*;
-import android.service.notification.NotificationListenerService;
 
 public class Boot extends BroadcastReceiver {
   public void onReceive(Context c, Intent i) {
@@ -10,10 +9,6 @@ public class Boot extends BroadcastReceiver {
       if (Recovery.enabled(c)) {
         Core.prefs(c).edit().remove("failures").apply();
         Recovery.schedule(c, 12000);
-      }
-      try {
-        NotificationListenerService.requestRebind(new ComponentName(c, Watch.class));
-      } catch (Exception ignored) {
       }
       Core.probe(c, true);
     }

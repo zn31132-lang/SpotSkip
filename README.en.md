@@ -22,6 +22,12 @@ Starting with 1.2, supported phones can complete setup without a computer. Read 
 
 OEM or administrator restrictions may prevent pairing or the optional grant. The USB-only Restore.exe is for matching self-builds.
 
+### Optional mobile data standby in 1.3
+
+After enabling automatic recovery, connect to trusted Wi-Fi, tap **开启流量备用** and review the confirmation. This feature is off by default. It starts one additional local helper with Android shell privileges and uses extra memory. Check for **流量备用已就绪** before leaving Wi-Fi.
+
+If the primary helper exits, the standby can take over without Wi-Fi. Notification access also retries locally. The OS may terminate both helpers. After a reboot or loss of both helpers, unlock and reconnect to trusted Wi-Fi to restart them. Tap **关闭流量备用** to stop the standby or **关闭辅助服务** to stop both.
+
 ## Build from source
 
 Use Windows x64, PowerShell 7.2+, JDK 17, the .NET Framework 4.x compiler, Android SDK Platform 35, Build Tools 35.0.0 and Platform Tools. Set `ANDROID_HOME` to the SDK directory. Add the JDK tools to PATH.
@@ -30,7 +36,7 @@ Use Windows x64, PowerShell 7.2+, JDK 17, the .NET Framework 4.x compiler, Andro
 pwsh -File .\build.ps1
 ```
 
-The script runs detection and retry delay tests, downloads and verifies the pinned dependencies, and creates `out\SpotSkip.apk` and `out\Restore.exe`. Keys are local to the Windows user under `%USERPROFILE%\.android\spotskip-community`. Keep the same signing key for updates. The optional Windows helper checks the installed APK against the exact build it came with.
+The script tests detection, retry delays and local failover, downloads and verifies the pinned dependencies, and creates `out\SpotSkip.apk` and `out\Restore.exe`. Keys are local to the Windows user under `%USERPROFILE%\.android\spotskip-community`. Keep the same signing key for updates. The optional Windows helper checks the installed APK against the exact build it came with.
 
 ## Setup and limits
 
@@ -43,7 +49,7 @@ adb -d install -r --user 0 out/SpotSkip.apk
 - **USB mode**. Run the matching Restore.exe to start the helper. Repeat after reboot.
 - **Test**. While playing locally, tap **测试跳过**. This restarts Spotify and may change the track or queue. A 45-second cooldown applies. Background recovery can open the player if other methods fail.
 
-The app UI is in Chinese. Detection relies on Spotify metadata and some device-specific behavior. Simulated playback recovery and reboot recovery were tested on an Android 16 development device. Live ad handling is unverified.
+The app UI is in Chinese. Detection relies on Spotify metadata and some device-specific behavior. On an Android 16 development device, a separately signed 1.3 build switched to the standby on cellular data and restored the primary helper after Wi-Fi returned. Live ad handling is unverified.
 
 ## Security
 

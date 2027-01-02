@@ -7,12 +7,14 @@ import java.util.concurrent.TimeUnit;
 /** User-started, fixed Spotify operations only. No network or general command interface. */
 public class Bridge extends Binder {
   private final int owner;
+  private final boolean reserve;
   private long next;
   private static final String BROWSER =
       "com.spotify.music/com.spotify.mediabrowserservice.mediabrowserservice.SpotifyMediaBrowserService";
 
-  Bridge(int uid) {
+  Bridge(int uid, boolean reserve) {
     owner = uid;
+    this.reserve = reserve;
   }
 
   static boolean run(String... args) {
@@ -105,6 +107,9 @@ public class Bridge extends Binder {
     try {
       Bundle data = new Bundle();
       data.putBinder("service", service);
+      data.putInt("owner", service.owner);
+      data.putInt("protocol", 2);
+      data.putBoolean("reserve", service.reserve);
       Bundle res = connect(data);
       if (res == null) {
         System.err.println("attach refused");
@@ -113,15 +118,17 @@ public class Bridge extends Binder {
       }
       token = res.getBinder("token");
       token.linkToDeath(
-          () -> new Handler(Looper.getMainLooper()).postDelayed(() -> attach(service, 0), 6000), 0);
+          () -> new Handler(Looper.getMainLooper()).postDelayed(() -> attach(service, 0), 1200), 0);
       System.out.println("ready");
     } catch (Exception e) {
       e.printStackTrace();
-      if (tries >= 2) {
+      if (tries >= 4) {
         System.exit(2);
         return;
       }
-      new Handler(Looper.getMainLooper()).postDelayed(() -> attach(service, tries + 1), 5000);
+      new Handler(Looper.getMainLooper())
+          .postDelayed(
+              () -> attach(service, tries + 1), new int[] {1000, 3000, 6000, 12000}[tries]);
     }
   }
 
@@ -132,7 +139,7 @@ public class Bridge extends Binder {
     int uid = Integer.parseInt(args[0]);
     if (uid < 10000 || uid >= 100000) return;
     Looper.prepareMainLooper();
-    attach(new Bridge(uid), 0);
+    attach(new Bridge(uid, args.length == 2 && "reserve".equals(args[1])), 0);
     Looper.loop();
   }
 }

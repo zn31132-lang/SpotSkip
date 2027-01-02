@@ -18,6 +18,8 @@ public class Recovery extends JobService {
   static long lastRecovery;
   static int rapidDrops;
   static ConnectivityManager.NetworkCallback callback;
+  private static final long LOCAL_UNTIL = SystemClock.elapsedRealtime() + 2400;
+  private static Runnable localCheck;
 
   static boolean enabled(Context c) {
     return Core.on(c)
@@ -113,7 +115,7 @@ public class Recovery extends JobService {
                 Core.prefs(c).edit().putBoolean("auto", true).remove("failures").commit();
               } else problem = "系统未授予设置权限，可手动恢复";
             }
-            if (Core.send(1) != 1) client.startHelper(c);
+            if (!Link.complete(c)) client.startHelper(c);
           } catch (Exception | LinkageError e) {
             problem = reason(e);
           } finally {
@@ -142,7 +144,7 @@ public class Recovery extends JobService {
                             ? "。返回轻跳可选「开启自动恢复」。设置结束后请关闭无线调试。"
                             : "。设置结束后请关闭手动开启的无线调试。";
                 Pair.message(c, result + next, false);
-                if (!ready && enabled(c)) Core.probe(c, true);
+                if (!Link.complete(c) && enabled(c)) Core.probe(c, true);
               });
         });
   }
@@ -218,14 +220,28 @@ public class Recovery extends JobService {
 
   static void handle(Context c, boolean up, boolean alert) {
     if (!busy && !Pair.waiting) restore(c);
-    if (up || !enabled(c)) {
+    if (alert
+        && !busy
+        && !Pair.waiting
+        && enabled(c)
+        && !Link.complete(c)
+        && SystemClock.elapsedRealtime() < LOCAL_UNTIL) {
+      state = "正在恢复本机连接…";
+      if (localCheck == null) {
+        localCheck = () -> Core.probe(c, true);
+        Core.ui.postDelayed(localCheck, LOCAL_UNTIL - SystemClock.elapsedRealtime());
+      }
+      return;
+    }
+    if (up) Core.warn(c);
+    if ((up && Link.complete(c)) || !enabled(c)) {
       stopWatching(c);
       if (!busy) {
         cancelRetry(c);
         state = "";
         if (Core.prefs(c).contains("failures")) Core.prefs(c).edit().remove("failures").apply();
       }
-      if (up || alert || !Core.on(c)) Core.warn(c);
+      if (!up && (alert || !Core.on(c))) Core.warn(c);
       return;
     }
     if (!alert || busy || Pair.waiting) return;
@@ -236,7 +252,7 @@ public class Recovery extends JobService {
       return;
     }
     if (!wifi(c)) {
-      state = "等待 Wi-Fi 连接后自动恢复";
+      state = up ? "本机服务可用，连接可信 Wi-Fi 后补齐备用" : "等待可信 Wi-Fi 启动辅助服务，无需重新配对";
       watchWifi(c);
       schedule(c, 30000);
       Core.warn(c);
@@ -263,7 +279,8 @@ public class Recovery extends JobService {
           boolean rejected = false;
           Phone client = null;
           try {
-            if (Core.send(1) != 1 && enabled(c)) {
+            if (!Link.complete(c) && enabled(c)) {
+              if (!wifi(c)) throw new java.io.IOException();
               if (!open(c)) throw new SecurityException();
               client = new Phone(false);
               client.startHelper(c);
@@ -286,8 +303,8 @@ public class Recovery extends JobService {
           Core.ui.post(
               () -> {
                 busy = false;
-                boolean ready = online && Link.current != null && Link.current.isBinderAlive();
-                Core.online = ready;
+                Core.online = online && Link.active() != null;
+                boolean ready = Core.online && Link.complete(c);
                 boolean again = !ready && enabled(c) && allowed(c) && !authFailed;
                 if (done != null) done.accept(again);
                 if (ready) {
@@ -296,7 +313,7 @@ public class Recovery extends JobService {
                   lastRecovery = now;
                   state = "";
                   nextTry = 0;
-                  Core.log(c, "已用原配对自动恢复");
+                  Core.log(c, Link.optedIn(c) ? "主服务和备用服务已就绪" : "已用原配对自动恢复");
                   handle(c, true, false);
                 } else if (enabled(c)) {
                   state = why + (again ? " · 将自动重试" : "");
@@ -317,7 +334,7 @@ public class Recovery extends JobService {
 
   public boolean onStartJob(JobParameters p) {
     Context c = getApplicationContext();
-    if (!enabled(c) || Pair.waiting || !allowed(c) || Core.online) return false;
+    if (!enabled(c) || Pair.waiting || !allowed(c) || Link.complete(c)) return false;
     if (busy || !wifi(c) || SystemClock.elapsedRealtime() < nextTry) {
       if (!wifi(c)) watchWifi(c);
       Core.ui.post(() -> jobFinished(p, true));
@@ -328,6 +345,6 @@ public class Recovery extends JobService {
   }
 
   public boolean onStopJob(JobParameters p) {
-    return enabled(this) && !Core.online && allowed(this);
+    return enabled(this) && !Link.complete(this) && allowed(this);
   }
 }

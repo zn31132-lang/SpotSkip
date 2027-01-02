@@ -116,19 +116,33 @@ final class Phone extends AbsAdbConnectionManager {
     String path = c.getApplicationInfo().sourceDir;
     if (!path.matches("/data/app/[a-zA-Z0-9_=~./+\\-]+/base\\.apk"))
       throw new IllegalStateException();
-    if (!Core.on(c) || !Core.prefs(c).getBoolean("paired", false) || Core.send(1) == 1) return;
+    launch(c, path, false);
+    if (Recovery.enabled(c) && Link.optedIn(c)) launch(c, path, true);
+  }
+
+  private void launch(Context c, String path, boolean backup) throws Exception {
+    if (!Core.on(c)
+        || !Core.prefs(c).getBoolean("paired", false)
+        || Link.get(backup) != null
+        || !Recovery.wifi(c)) return;
+    if (backup && (!Link.optedIn(c) || !Recovery.enabled(c))) return;
     // Keep the launching shell alive until nohup has taken over. The caller
     // checks the actual Binder, not a PID or a previous run's log file.
     String cmd =
         "CLASSPATH="
             + path
-            + " nohup app_process /system/bin --nice-name=spotskip_usb local.spotskip.Bridge "
+            + " nohup app_process /system/bin --nice-name="
+            + (backup ? "spotskip_backup" : "spotskip_usb")
+            + " local.spotskip.Bridge "
             + android.os.Process.myUid()
-            + " </dev/null >/data/local/tmp/spotskip-local-start.log 2>&1 & sleep 1";
+            + (backup ? " reserve" : "")
+            + " </dev/null >/data/local/tmp/"
+            + (backup ? "spotskip-backup-start.log" : "spotskip-local-start.log")
+            + " 2>&1 & sleep 1";
     try (AdbStream s = openStream("shell:" + cmd)) {
       for (int step = 0; step < 70; step++) {
         Thread.sleep(100);
-        if (Core.send(1) == 1) return;
+        if (Core.send(Link.get(backup), 1) == 1) return;
       }
       throw new StartTimeout();
     }

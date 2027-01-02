@@ -6,8 +6,41 @@ import android.net.Uri;
 import android.os.*;
 
 public class Link extends ContentProvider {
-  static volatile IBinder current;
+  private static volatile IBinder main, reserve;
   static final Binder token = new Binder();
+
+  static IBinder get(boolean backup) {
+    IBinder b = backup ? reserve : main;
+    return b != null && b.isBinderAlive() ? b : null;
+  }
+
+  static IBinder active() {
+    IBinder a = get(false), b = get(true);
+    switch (LocalRoute.choose(a != null, b != null)) {
+      case MAIN:
+        return a;
+      case RESERVE:
+        return b;
+      default:
+        return null;
+    }
+  }
+
+  static boolean optedIn(Context c) {
+    return Core.prefs(c).getBoolean("reserve", false) && Core.prefs(c).getBoolean("auto", false);
+  }
+
+  static boolean complete(Context c) {
+    return LocalRoute.complete(get(false) != null, get(true) != null, optedIn(c));
+  }
+
+  private synchronized void lost(Context c, IBinder who, boolean backup) {
+    if ((backup ? reserve : main) != who) return;
+    if (backup) reserve = null;
+    else main = null;
+    if (!backup && get(true) != null && Core.on(c)) Core.log(c, "主服务退出，已切换到本机备用服务");
+    Core.probe(c, true);
+  }
 
   public boolean onCreate() {
     return true;
@@ -15,37 +48,25 @@ public class Link extends ContentProvider {
 
   public synchronized Bundle call(String method, String ignored, Bundle data) {
     if (Binder.getCallingUid() != 2000 || !"attach".equals(method) || data == null) return null;
+    Context c = getContext();
+    if (c == null
+        || data.getInt("owner", -1) != android.os.Process.myUid()
+        || data.getInt("protocol") != 2
+        || Core.prefs(c).getBoolean("closed", false)) return null;
     IBinder b = data.getBinder("service");
-    if (b == null || current != null && current.isBinderAlive() && !current.equals(b)) return null;
+    boolean backup = data.getBoolean("reserve");
+    if (backup && !optedIn(c)) return null;
+    IBinder current = get(backup);
+    if (b == null || current != null && !current.equals(b) || b.equals(get(!backup))) return null;
     if (!b.equals(current)) {
       try {
-        b.linkToDeath(
-            () ->
-                Core.ui.post(
-                    () -> {
-                      if (current == b) {
-                        current = null;
-                        Core.probe(getContext(), true);
-                      }
-                    }),
-            0);
+        b.linkToDeath(() -> Core.ui.post(() -> lost(c, b, backup)), 0);
       } catch (RemoteException e) {
         return null;
       }
-      current = b;
-      Core.probe(getContext(), false);
-      Core.ui.postDelayed(
-          () -> {
-            Context c = getContext();
-            if (Core.on(c) && Watch.live == null && Core.granted(c)) {
-              try {
-                android.service.notification.NotificationListenerService.requestRebind(
-                    new ComponentName(c, Watch.class));
-              } catch (Exception notAllowed) {
-              }
-            }
-          },
-          1200);
+      if (backup) reserve = b;
+      else main = b;
+      Core.probe(c, true);
     }
     Bundle result = new Bundle();
     result.putBinder("token", token);
