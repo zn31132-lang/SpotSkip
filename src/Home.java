@@ -16,6 +16,122 @@ public class Home extends Activity {
   private Button toggle, trial, permission, setup, auto, retry, notify, developer;
   private TextView hint, local;
   private Button reserve;
+  private LinearLayout updates;
+  private TextView updateInfo;
+  private Button updateTab, check, getApk, daily, releaseNotes;
+
+  private void setupUpdates(LinearLayout main) {
+    updateTab =
+        button(
+            main,
+            "",
+            false,
+            v -> {
+              updates.setVisibility(
+                  updates.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+              renderUpdates();
+            });
+    updates = card(main);
+    updates.setVisibility(View.GONE);
+    updateInfo = label(updates, "", 15, white, 0);
+    releaseNotes =
+        button(
+            updates,
+            "查看 GitHub 更新说明",
+            false,
+            v -> {
+              String version = Updates.available(this);
+              if (version.isEmpty()) return;
+              try {
+                startActivity(
+                    new Intent(
+                        Intent.ACTION_VIEW,
+                        android.net.Uri.parse(Release.BASE + "tag/v" + version)));
+              } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "找不到可用的浏览器", Toast.LENGTH_SHORT).show();
+              }
+            });
+    getApk =
+        button(
+            updates,
+            "",
+            true,
+            v -> {
+              String latest = Updates.available(this);
+              if (Updates.ready(this, latest)) Updates.install(this);
+              else Updates.download(getApplicationContext(), latest);
+              renderUpdates();
+            });
+    check =
+        button(
+            updates,
+            "立即检查",
+            false,
+            v -> {
+              Updates.check(getApplicationContext(), true, null);
+              renderUpdates();
+            });
+    daily =
+        button(
+            updates,
+            "",
+            false,
+            v -> {
+              boolean enable = !Updates.automatic(this);
+              Updates.prefs(this).edit().putBoolean("automatic", enable).apply();
+              Updates.schedule(this);
+              if (enable) Updates.checkIfDue(this);
+              renderUpdates();
+            });
+    label(updates, "自动检查仅访问 GitHub 正式版信息。点击下载才获取 APK，安装由安卓确认。", 13, dim, 10);
+    openUpdates(getIntent());
+  }
+
+  private void openUpdates(Intent i) {
+    if ("local.spotskip.UPDATE".equals(i.getAction())) {
+      updates.setVisibility(View.VISIBLE);
+      updates.post(
+          () ->
+              updates.requestRectangleOnScreen(
+                  new Rect(0, 0, updates.getWidth(), updates.getHeight())));
+    }
+  }
+
+  public void onNewIntent(Intent i) {
+    super.onNewIntent(i);
+    setIntent(i);
+    openUpdates(i);
+  }
+
+  private void renderUpdates() {
+    String latest = Updates.available(this);
+    boolean offered = !latest.isEmpty();
+    String title = offered ? "发现新版 " + latest : "版本更新 · " + Updates.version(this);
+    updateTab.setText(title + (updates.getVisibility() == View.VISIBLE ? "  ▴" : "  ▾"));
+    updateTab.setTextColor(offered ? mint : white);
+    if (updates.getVisibility() != View.VISIBLE) return;
+    boolean ready = Updates.ready(this, latest);
+    String progress = Updates.activity;
+    long checked = Updates.prefs(this).getLong("checked", 0);
+    String status =
+        offered ? (ready ? "已验证安装包与签名" : "可更新至 " + latest) : checked == 0 ? "尚未检查" : "暂无更新";
+    if (!Updates.message.isEmpty()) status = Updates.message;
+    if (!progress.isEmpty()) status = progress;
+    updateInfo.setText(
+        "当前版本 "
+            + Updates.version(this)
+            + " · "
+            + status
+            + (checked == 0
+                ? ""
+                : "\n上次检查  " + android.text.format.DateFormat.format("MM/dd HH:mm", checked)));
+    check.setEnabled(progress.isEmpty());
+    releaseNotes.setVisibility(offered ? View.VISIBLE : View.GONE);
+    daily.setText(Updates.automatic(this) ? "每天自动检查 · 已开启" : "每天自动检查 · 已关闭");
+    getApk.setVisibility(offered ? View.VISIBLE : View.GONE);
+    getApk.setText((ready ? "安装 " : "下载 ") + latest);
+    getApk.setEnabled(progress.isEmpty());
+  }
 
   private void setReserve(boolean enable) {
     if (enable && (!Recovery.enabled(this) || !Recovery.allowed(this))) return;
@@ -190,6 +306,7 @@ public class Home extends Activity {
     details = label(summary, "", 14, dim, 7);
     total = label(summary, "", 14, mint, 14);
     local = label(summary, "", 14, dim, 8);
+    setupUpdates(main);
     notify = button(main, "允许发送配对通知", true, v -> notificationAccess());
     permission =
         button(
@@ -259,7 +376,7 @@ public class Home extends Activity {
     label(history, "最近记录", 17, white, 0);
     log = label(history, "", 13, dim, 12);
     label(main, "仅处理本机 Spotify 播放，不保存歌名。测试会重启 Spotify，可能切换曲目。后台恢复失败时会尝试打开 Spotify。", 13, dim, 18);
-    label(main, "轻跳 1.3  /  本机重连可用移动数据。重启后请解锁并连接可信 Wi-Fi，保持 USB 调试开启，无需插线。", 13, dim, 9);
+    label(main, "本机重连可用移动数据。重启后请解锁并连接可信 Wi-Fi，保持 USB 调试开启，无需插线。", 13, dim, 9);
     button(
         main,
         "关闭辅助服务",
@@ -277,6 +394,7 @@ public class Home extends Activity {
   }
 
   private void render() {
+    renderUpdates();
     boolean enabled = Core.on(this), granted = Core.granted(this), watching = Watch.live != null;
     boolean ready = enabled && granted && watching && Core.online;
     status.setTextColor(ready ? mint : 0xffffcf86);
@@ -362,6 +480,8 @@ public class Home extends Activity {
 
   public void onResume() {
     super.onResume();
+    Updates.schedule(this);
+    Updates.checkIfDue(this);
     tick = 1;
     Core.probe(this, true);
     update.run();

@@ -22,6 +22,12 @@ Starting with 1.2, supported phones can complete setup without a computer. Read 
 
 OEM or administrator restrictions may prevent pairing or the optional grant. The USB-only Restore.exe is for matching self-builds.
 
+### On-device updates in 1.4
+
+Users of older public builds should install the latest public APK over the current app once. Starting with 1.4, SpotSkip checks GitHub for the latest stable release about once a day, subject to Android scheduling. Tap **版本更新** to check manually or turn off daily checks. GitHub receives standard HTTPS request information, including your IP address.
+
+Tap the notification or **发现新版**, review the release notes, and select **下载** to download. The app checks the SHA-256 digest, package name, version and signing certificate before offering **安装**. Android may ask you to allow installs from this source. Return to SpotSkip, tap install and confirm in the system installer. You can revoke the permission afterwards. Builds signed with a different key cannot install the public update directly.
+
 ### Optional mobile data standby in 1.3
 
 After enabling automatic recovery, connect to trusted Wi-Fi, tap **开启流量备用** and review the confirmation. This feature is off by default. It starts one additional local helper with Android shell privileges and uses extra memory. Check for **流量备用已就绪** before leaving Wi-Fi.
