@@ -62,7 +62,7 @@ final class Core {
         new Notification.Builder(c, "help")
             .setSmallIcon(R.drawable.icon)
             .setContentTitle("轻跳需要重新连接")
-            .setContentText(Recovery.enabled(c) ? Recovery.state : "请打开轻跳，在手机上完成配对或手动恢复。")
+            .setContentText(Recovery.enabled(c) ? Recovery.state : "请打开无线调试，回轻跳点「用已有配对重连」。")
             .setContentIntent(pi)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)

@@ -18,7 +18,7 @@ Starting with 1.2, supported phones can complete setup without a computer. Read 
 1. Allow notifications (**允许发送配对通知**) and notification access (**开启通知读取权限**). If the OS restricts access, review [Android's restricted settings guidance](https://support.google.com/android/answer/12623953).
 2. Choose **首次配对 · 无需电脑**. Enable USB debugging and Wireless debugging. No cable is needed. Choose “Pair device with pairing code” and keep the dialog open. Enter the code in the SpotSkip notification on the same phone.
 3. Return to SpotSkip. Manual recovery works without the system-settings grant. To opt into automatic recovery, tap **开启自动恢复**, review the permission explanation, and tap **允许并开启**. Only then will SpotSkip request WRITE_SECURE_SETTINGS through the paired local connection.
-4. Turn off the wireless debugging switch you enabled manually. Keep USB debugging enabled. Wait for **自动跳过已就绪**. After reboot, unlock once and connect to trusted Wi-Fi. In manual mode, enable wireless debugging and tap **立即恢复** to reconnect.
+4. Turn off the wireless debugging switch you enabled manually. Keep USB debugging enabled. Wait for **自动跳过已就绪**. After reboot, unlock once and connect to trusted Wi-Fi. In manual mode, enable wireless debugging and tap **用已有配对重连** to reconnect. Automatic recovery reuses the saved pairing, waits for Wi-Fi and spaces out retries after repeated interruptions. Try the reconnect button before pairing again. Only enter a new code if the original pairing is no longer valid.
 
 OEM or administrator restrictions may prevent pairing or the optional grant. The USB-only Restore.exe is for matching self-builds.
 
@@ -30,7 +30,7 @@ Use Windows x64, PowerShell 7.2+, JDK 17, the .NET Framework 4.x compiler, Andro
 pwsh -File .\build.ps1
 ```
 
-The script runs the detection tests, downloads and verifies the pinned dependencies, and creates `out\SpotSkip.apk` and `out\Restore.exe`. Keys are local to the Windows user under `%USERPROFILE%\.android\spotskip-community`. Keep the same signing key for updates. The optional Windows helper checks the installed APK against the exact build it came with.
+The script runs detection and retry delay tests, downloads and verifies the pinned dependencies, and creates `out\SpotSkip.apk` and `out\Restore.exe`. Keys are local to the Windows user under `%USERPROFILE%\.android\spotskip-community`. Keep the same signing key for updates. The optional Windows helper checks the installed APK against the exact build it came with.
 
 ## Setup and limits
 

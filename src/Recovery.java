@@ -14,6 +14,9 @@ public class Recovery extends JobService {
   static final int JOB = 3701;
   static volatile String state = "";
   static long nextTry;
+  static Runnable retry;
+  static long lastRecovery;
+  static int rapidDrops;
   static ConnectivityManager.NetworkCallback callback;
 
   static boolean enabled(Context c) {
@@ -73,11 +76,18 @@ public class Recovery extends JobService {
     }
   }
 
+  static boolean needsPairing(Throwable e) {
+    return e instanceof Phone.MissingKey
+        || e.getClass().getSimpleName().equals("AdbPairingRequiredException");
+  }
+
   static String reason(Throwable e) {
-    String label = e.getClass().getSimpleName();
+    if (e instanceof Phone.StartTimeout) return "本机调试已连接，辅助服务启动超时";
     if (e instanceof TimeoutException) return "未发现本机端口，请确认 Wi-Fi 已受信任";
-    if (label.contains("PairingRequired") || label.contains("Authentication")) return "请在手机上重新配对";
-    return label;
+    if (needsPairing(e)) return "请在无线调试中检查轻跳的配对，若已被移除请重新配对";
+    if (e instanceof java.io.IOException) return "本机调试连接暂时不可用";
+    if (e instanceof SecurityException) return "请检查系统调试和安全设置权限";
+    return e.getClass().getSimpleName();
   }
 
   // A manual session can operate without WRITE_SECURE_SETTINGS. Never turn on
@@ -178,25 +188,49 @@ public class Recovery extends JobService {
     JobInfo info =
         new JobInfo.Builder(JOB, new ComponentName(c, Recovery.class))
             .setMinimumLatency(delay)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetwork(
+                new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build())
             .setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
             .build();
     js.schedule(info);
+  }
+
+  static void cancelRetry(Context c) {
+    if (retry != null) Core.ui.removeCallbacks(retry);
+    retry = null;
+    nextTry = 0;
+    c.getSystemService(JobScheduler.class).cancel(JOB);
+  }
+
+  // The handler handles short interruptions while the listener is alive.
+  // The Wi-Fi constrained job can run even after the app process has exited.
+  static void retryLater(Context c, int failures, boolean fromJob) {
+    long delay = RetryDelay.millis(failures);
+    nextTry = SystemClock.elapsedRealtime() + delay;
+    if (retry != null) Core.ui.removeCallbacks(retry);
+    retry = () -> Core.probe(c, true);
+    Core.ui.postDelayed(retry, delay);
+    if (!fromJob) schedule(c, Math.max(delay, 30000));
+    if (!wifi(c)) watchWifi(c);
   }
 
   static void handle(Context c, boolean up, boolean alert) {
     if (!busy && !Pair.waiting) restore(c);
     if (up || !enabled(c)) {
       stopWatching(c);
-      nextTry = 0;
-      state = "";
-      if (!busy && c.getSystemService(JobScheduler.class).getPendingJob(JOB) != null)
-        c.getSystemService(JobScheduler.class).cancel(JOB);
+      if (!busy) {
+        cancelRetry(c);
+        state = "";
+        if (Core.prefs(c).contains("failures")) Core.prefs(c).edit().remove("failures").apply();
+      }
       if (up || alert || !Core.on(c)) Core.warn(c);
       return;
     }
     if (!alert || busy || Pair.waiting) return;
     if (!allowed(c)) {
+      cancelRetry(c);
       state = "请确认 USB 调试和系统设置授权";
       Core.warn(c);
       return;
@@ -208,17 +242,25 @@ public class Recovery extends JobService {
       Core.warn(c);
       return;
     }
-    if (SystemClock.elapsedRealtime() < nextTry) return;
+    long now = SystemClock.elapsedRealtime();
+    if (now < nextTry) return;
+    if (lastRecovery != 0 && now - lastRecovery < 30000) {
+      lastRecovery = 0;
+      state = "服务短时间内再次断开，将自动重连";
+      retryLater(c, ++rapidDrops, false);
+      return;
+    }
     start(c, null);
   }
 
-  static void start(Context c, Runnable done) {
+  static void start(Context c, java.util.function.Consumer<Boolean> done) {
     busy = true;
     state = "正在本机恢复…";
     stopWatching(c);
     worker.execute(
         () -> {
           String error = "";
+          boolean rejected = false;
           Phone client = null;
           try {
             if (Core.send(1) != 1 && enabled(c)) {
@@ -228,54 +270,64 @@ public class Recovery extends JobService {
             }
           } catch (Exception | LinkageError ex) {
             error = reason(ex);
+            rejected = needsPairing(ex);
           } finally {
-            restore(c);
             if (client != null)
               try {
                 client.disconnect();
               } catch (Exception ignored) {
               }
+            restore(c);
           }
           SystemClock.sleep(1100);
           boolean online = Core.send(1) == 1;
           final String why = error.isEmpty() ? "服务尚未响应" : error;
+          final boolean authFailed = rejected;
           Core.ui.post(
               () -> {
                 busy = false;
-                Core.online = online;
-                if (done != null) done.run();
-                if (online) {
+                boolean ready = online && Link.current != null && Link.current.isBinderAlive();
+                Core.online = ready;
+                boolean again = !ready && enabled(c) && allowed(c) && !authFailed;
+                if (done != null) done.accept(again);
+                if (ready) {
+                  long now = SystemClock.elapsedRealtime();
+                  if (lastRecovery != 0 && now - lastRecovery >= 30000) rapidDrops = 0;
+                  lastRecovery = now;
                   state = "";
                   nextTry = 0;
-                  Core.log(c, "已在手机上自动恢复");
+                  Core.log(c, "已用原配对自动恢复");
                   handle(c, true, false);
                 } else if (enabled(c)) {
-                  state = why;
+                  state = why + (again ? " · 将自动重试" : "");
                   Core.log(c, "恢复未完成 · " + why);
-                  nextTry = SystemClock.elapsedRealtime() + 60000;
-                  int failures = Core.prefs(c).getInt("failures", 0) + 1;
-                  Core.prefs(c).edit().putInt("failures", failures).apply();
-                  if (failures <= 3) schedule(c, 60000L * failures);
-                  if (!wifi(c)) watchWifi(c);
+                  if (again) {
+                    int failures = Core.prefs(c).getInt("failures", 0) + 1;
+                    Core.prefs(c).edit().putInt("failures", failures).apply();
+                    retryLater(c, failures, done != null);
+                  } else {
+                    cancelRetry(c);
+                    nextTry = Long.MAX_VALUE;
+                  }
                   Core.warn(c);
                 }
-                if (online) Core.prefs(c).edit().remove("failures").apply();
               });
         });
   }
 
   public boolean onStartJob(JobParameters p) {
     Context c = getApplicationContext();
-    if (!enabled(c) || busy || Pair.waiting || !allowed(c) || Core.online) return false;
-    if (!wifi(c)) {
-      watchWifi(c);
-      return false;
+    if (!enabled(c) || Pair.waiting || !allowed(c) || Core.online) return false;
+    if (busy || !wifi(c) || SystemClock.elapsedRealtime() < nextTry) {
+      if (!wifi(c)) watchWifi(c);
+      Core.ui.post(() -> jobFinished(p, true));
+      return true;
     }
-    start(c, () -> jobFinished(p, false));
+    start(c, again -> jobFinished(p, again));
     return true;
   }
 
   public boolean onStopJob(JobParameters p) {
-    return false;
+    return enabled(this) && !Core.online && allowed(this);
   }
 }

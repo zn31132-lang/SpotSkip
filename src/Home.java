@@ -71,7 +71,10 @@ public class Home extends Activity {
     new AlertDialog.Builder(this)
         .setTitle("用这台手机配对")
         .setMessage(
-            "配对将授予轻跳本机调试能力，权限较高。请只使用可信 Wi-Fi。\n\n"
+            (Core.prefs(this).getBoolean("paired", false)
+                    ? "已保存配对。普通断线请返回，点「用已有配对重连」。仅当系统已忘记轻跳或原配对不可用时，才需要重新输入配对码。\n\n"
+                    : "")
+                + "配对将授予轻跳本机调试能力，权限较高。请只使用可信 Wi-Fi。\n\n"
                 + "1. 在开发者选项里开启 USB 调试和无线调试，无需连接电脑。\n"
                 + "2. 点「使用配对码配对设备」，保留弹窗。\n"
                 + "3. 下拉通知栏，展开轻跳通知，回复六位数字。\n"
@@ -203,7 +206,7 @@ public class Home extends Activity {
     retry =
         button(
             fix,
-            "立即恢复",
+            "用已有配对重连",
             true,
             v -> {
               Recovery.nextTry = 0;
@@ -261,10 +264,10 @@ public class Home extends Activity {
                             : recover
                                 ? (wireless
                                     ? "已开启自动恢复。请关闭手动打开的无线调试，保留 USB 调试。"
-                                    : "开机解锁后连接可信 Wi-Fi 即可自动恢复。")
+                                    : "断线后会用已有配对自动重连，无需输码。请保持 USB 调试开启，恢复时需连接可信 Wi-Fi。")
                                 : (wireless
                                     ? "配对成功。可选择开启自动恢复，完成后请关闭无线调试。"
-                                    : "需要恢复时手动打开无线调试，再回来点「立即恢复」。"));
+                                    : "需要恢复时手动打开无线调试，再回来点「用已有配对重连」。"));
     setup.setText(Pair.waiting ? "取消配对操作" : (paired ? "重新配对本机" : "首次配对 · 无需电脑"));
     setup.setEnabled(Pair.waiting || (enabled && notifications && !Recovery.busy));
     developer.setVisibility(paired || Pair.waiting ? View.VISIBLE : View.GONE);
@@ -274,14 +277,16 @@ public class Home extends Activity {
     auto.setEnabled(enabled && !Recovery.busy && !Pair.waiting);
     retry.setVisibility(!Core.online && enabled && paired ? View.VISIBLE : View.GONE);
     retry.setEnabled(!Pair.waiting && !Recovery.busy);
-    retry.setText(!recover && !wireless ? "前往打开无线调试" : "立即恢复");
+    retry.setText(!recover && !wireless ? "前往打开无线调试" : "用已有配对重连");
     details.setText(
         !enabled
             ? "暂停期间不处理广告"
             : !granted
                 ? "允许读取通知后才能识别广告"
                 : !Core.online
-                    ? (Recovery.state.isEmpty() ? "请在下方完成本机配对或恢复" : Recovery.state)
+                    ? (Recovery.state.isEmpty()
+                        ? (paired ? "配对已保存，可在下方重连" : "请在下方完成本机配对")
+                        : Recovery.state)
                     : Core.note);
     total.setText("广告后恢复播放   " + Core.prefs(this).getInt("count", 0) + " 次");
     permission.setVisibility(granted && watching ? View.GONE : View.VISIBLE);

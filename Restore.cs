@@ -32,7 +32,7 @@ class Restore {
   Require(m.Success,"找不到轻跳的应用编号。");
   string uid=m.Groups[1].Value;
   if(Shell("pidof spotskip_usb || echo none")=="none"){
-   Shell("CLASSPATH="+apk+" nohup app_process /system/bin --nice-name=spotskip_usb local.spotskip.Bridge "+uid+" </dev/null >/data/local/tmp/spotskip-local-start.log 2>&1 &");
+   Shell("CLASSPATH="+apk+" nohup app_process /system/bin --nice-name=spotskip_usb local.spotskip.Bridge "+uid+" </dev/null >/data/local/tmp/spotskip-local-start.log 2>&1 & sleep 1");
    Thread.Sleep(1700);
   }
   Require(Regex.IsMatch(Shell("pidof spotskip_usb || echo none"),@"^\d+$") && Shell("head -1 /data/local/tmp/spotskip-local-start.log")=="ready","服务未就绪，请打开轻跳查看提示。");

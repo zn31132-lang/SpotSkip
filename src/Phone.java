@@ -12,6 +12,10 @@ import javax.security.auth.x500.X500Principal;
 
 /** No remote host or shell arguments can be supplied by a caller. */
 final class Phone extends AbsAdbConnectionManager {
+  static final class MissingKey extends GeneralSecurityException {}
+
+  static final class StartTimeout extends java.io.IOException {}
+
   private static final String HOST = "127.0.0.1", ALIAS = "spotskip-local-tls";
   private final PrivateKey key;
   private final Certificate cert;
@@ -42,7 +46,7 @@ final class Phone extends AbsAdbConnectionManager {
     }
     key = (PrivateKey) store.getKey(ALIAS, null);
     cert = store.getCertificate(ALIAS);
-    if (key == null || cert == null) throw new KeyStoreException("Pair first");
+    if (key == null || cert == null) throw new MissingKey();
   }
 
   protected PrivateKey getPrivateKey() {
@@ -113,18 +117,20 @@ final class Phone extends AbsAdbConnectionManager {
     if (!path.matches("/data/app/[a-zA-Z0-9_=~./+\\-]+/base\\.apk"))
       throw new IllegalStateException();
     if (!Core.on(c) || !Core.prefs(c).getBoolean("paired", false) || Core.send(1) == 1) return;
+    // Keep the launching shell alive until nohup has taken over. The caller
+    // checks the actual Binder, not a PID or a previous run's log file.
     String cmd =
         "CLASSPATH="
             + path
             + " nohup app_process /system/bin --nice-name=spotskip_usb local.spotskip.Bridge "
             + android.os.Process.myUid()
-            + " </dev/null >/data/local/tmp/spotskip-local-start.log 2>&1 &";
+            + " </dev/null >/data/local/tmp/spotskip-local-start.log 2>&1 & sleep 1";
     try (AdbStream s = openStream("shell:" + cmd)) {
-      for (int step = 0; step < 45; step++) {
+      for (int step = 0; step < 70; step++) {
         Thread.sleep(100);
         if (Core.send(1) == 1) return;
       }
-      throw new IllegalStateException("No service");
+      throw new StartTimeout();
     }
   }
 }
